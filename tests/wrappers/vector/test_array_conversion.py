@@ -7,7 +7,8 @@ from functools import partial
 import numpy as np
 import pytest
 
-from tests.testing_env import GenericTestVectorEnv
+import gymnasium as gym
+from tests.testing_env import GenericTestEnv, GenericTestVectorEnv
 
 array_api_compat = pytest.importorskip("array_api_compat")
 from array_api_compat import array_namespace  # noqa: E402
@@ -100,6 +101,36 @@ def test_array_conversion_wrapper(env_xp, target_xp):
     # Check that the wrapped environment can render. This implicitly returns None and requires  a
     # None -> None conversion
     wrapped_env.render()
+
+
+@pytest.mark.parametrize("target_xp", installed_modules)
+def test_array_conversion_object_and_string_info(target_xp):
+    """Test the object arrays that vector envs use for ``final_obs`` and string info."""
+
+    def reset_func(self, seed=None, options=None):
+        info = {"task": "reach", "tags": np.array(["a", "b"])}
+        return np.zeros(1, dtype=np.float32), info
+
+    def step_func(self, action):
+        return np.ones(1, dtype=np.float32), 1.0, True, False, {"task": "done"}
+
+    env = gym.vector.SyncVectorEnv(
+        [lambda: GenericTestEnv(reset_func=reset_func, step_func=step_func)] * 2,
+        autoreset_mode=gym.vector.AutoresetMode.SAME_STEP,
+    )
+    env = ArrayConversion(env, env_xp=np, target_xp=target_xp)
+    target_xp_compat = module_namespace(target_xp)
+
+    _, info = env.reset()
+    assert list(info["task"]) == ["reach", "reach"]
+    assert info["tags"].tolist() == [["a", "b"], ["a", "b"]]
+
+    _, _, _, _, info = env.step(target_xp.asarray(env.env.action_space.sample()))
+    for final_obs in info["final_obs"]:
+        assert array_namespace(final_obs) is target_xp_compat
+        assert float(final_obs[0]) == 1.0
+    assert list(info["final_info"]["task"]) == ["done", "done"]
+    env.close()
 
 
 @pytest.mark.parametrize("wrapper_str", ["JaxToNumpy", "JaxToTorch", "NumpyToTorch"])

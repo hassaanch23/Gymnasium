@@ -102,6 +102,14 @@ def _iterable_array_conversion(
     value: Iterable[Any], xp: ModuleType, device: Device | None = None
 ) -> Iterable[Any]:
     """Convert an Iterable from Arrays to an iterable of the specified xp module array type."""
+    # DLPack has no object or string dtypes, used by vector env infos, e.g. ``final_obs``
+    if isinstance(value, np.ndarray) and value.dtype.kind in "OSU":
+        if value.dtype != object:
+            return value
+        converted = np.empty_like(value)
+        for index, item in np.ndenumerate(value):
+            converted[index] = array_conversion(item, xp, device)
+        return converted
     # There is currently no type for ArrayAPI compatible objects, so they fall through to this
     # function registered for any Iterable. If they are arrays, we can convert them directly.
     # We currently cannot pass the device to the from_dlpack function, since it is not supported
